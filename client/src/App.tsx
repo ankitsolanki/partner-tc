@@ -19,6 +19,8 @@ import AdminGenerate from "@/pages/admin/generate";
 import AdminAppSumoIntegration from "@/pages/admin/appsumo-integration";
 import RedeemSignup from "@/pages/redeem-signup";
 import RedeemSuccess from "@/pages/redeem-success";
+import LifetimeSignup from "@/pages/lifetime-signup";
+import LifetimeSuccess from "@/pages/lifetime-success";
 
 function Router() {
   const [location] = useLocation();
@@ -51,6 +53,10 @@ function Router() {
 
       <Route path="/redeem/signup" component={RedeemSignup} />
       <Route path="/redeem/success" component={RedeemSuccess} />
+
+      {/* Direct Stripe lifetime deal: Stripe redirects here with ?session_id=... */}
+      <Route path="/lifetime" component={LifetimeSignup} />
+      <Route path="/lifetime/success" component={LifetimeSuccess} />
 
       <Route component={NotFound} />
     </Switch>

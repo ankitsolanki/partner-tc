@@ -7,6 +7,7 @@ import adminRoutes from "./routes/admin";
 import webhookRoutes from "./routes/webhook";
 import oauthRoutes from "./routes/oauth";
 import provisioningRoutes from "./routes/provisioning";
+import lifetimeRoutes from "./routes/lifetime";
 
 export async function registerRoutes(
   httpServer: Server,
@@ -30,6 +31,9 @@ export async function registerRoutes(
 
   app.use("/api/redeem", provisioningRoutes);
   console.log("[Routes]   /api/redeem → provisioningRoutes (NEW)");
+
+  app.use("/api/lifetime", lifetimeRoutes);
+  console.log("[Routes]   /api/lifetime → lifetimeRoutes (direct Stripe LTD)");
 
   console.log("[Routes] All routes registered. Seeding database...");
   await seedDatabase();

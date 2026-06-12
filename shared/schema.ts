@@ -201,6 +201,49 @@ export const keyGenerationBatchesRelations = relations(
   })
 );
 
+// ─── Lifetime deal orders (direct Stripe funnel, NOT AppSumo) ────────────────
+// One row per paid Stripe Checkout Session. Keyed by stripeSessionId so the
+// provisioning step is idempotent (a buyer can refresh / double-submit safely).
+// Separate from the AppSumo partner_license_keys tables on purpose — lifetime
+// tiers are strings (solo/growth/agency/founder), provider is Stripe, and we
+// must never entangle the live AppSumo redemption flow.
+export const lifetimeOrders = pgTable(
+  "lifetime_orders",
+  {
+    id: serial("id").primaryKey(),
+    stripeSessionId: varchar("stripe_session_id", { length: 255 }).notNull().unique(),
+    stripeCustomerId: varchar("stripe_customer_id", { length: 255 }),
+    tier: varchar("tier", { length: 50 }).notNull(), // solo | growth | agency | founder
+    paymentEmail: varchar("payment_email", { length: 255 }),
+    amountTotal: integer("amount_total"), // minor units, as Stripe reports
+    currency: varchar("currency", { length: 10 }),
+    // paid  → session verified, account not yet created
+    // provisioned → Heimdall account created + plan set
+    status: varchar("status", { length: 50 }).default("paid").notNull(),
+    redeemerEmail: varchar("redeemer_email", { length: 255 }), // may differ from paymentEmail
+    heimdallUserId: text("heimdall_user_id"),
+    heimdallWorkspaceId: text("heimdall_workspace_id"),
+    previousPlanId: text("previous_plan_id"),
+    previousPlanType: text("previous_plan_type"),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    provisionedAt: timestamp("provisioned_at"),
+  },
+  (table) => [
+    index("idx_lifetime_orders_session").on(table.stripeSessionId),
+    index("idx_lifetime_orders_status").on(table.status),
+  ]
+);
+
+export const LIFETIME_ORDER_STATUS = {
+  PAID: "paid",
+  PROVISIONED: "provisioned",
+} as const;
+
+// Lifetime tiers the funnel sells. Labels/prices are display-only; the source
+// of truth for entitlements is the Heimdall LTD plan resolved per tier.
+export const LIFETIME_TIERS = ["solo", "growth", "agency", "founder"] as const;
+export type LifetimeTier = (typeof LIFETIME_TIERS)[number];
+
 export const insertUserSchema = createInsertSchema(users).omit({
   id: true,
 });
@@ -261,6 +304,16 @@ export const redeemSignupSchema = z.object({
   password: z.string().min(8, "Password must be at least 8 characters").max(128),
 });
 
+// Lifetime signup carries the Stripe session id (idempotency key) plus the
+// account details. Email may differ from the payment email (gifting / typos).
+export const lifetimeSignupSchema = z.object({
+  sessionId: z.string().min(1, "Missing checkout session"),
+  email: z.string().email("Please enter a valid email address"),
+  firstName: z.string().min(1, "First name is required").max(100),
+  lastName: z.string().min(1, "Last name is required").max(100),
+  password: z.string().min(8, "Password must be at least 8 characters").max(128),
+});
+
 export const createPartnerUserFormSchema = z.object({
   email: z.string().email(),
   name: z.string().min(1).max(255),
@@ -280,6 +333,8 @@ export type PartnerLicenseEvent = typeof partnerLicenseEvents.$inferSelect;
 export type InsertPartnerLicenseEvent = z.infer<typeof insertPartnerLicenseEventSchema>;
 export type KeyGenerationBatch = typeof keyGenerationBatches.$inferSelect;
 export type InsertKeyGenerationBatch = z.infer<typeof insertKeyGenerationBatchSchema>;
+export type LifetimeOrder = typeof lifetimeOrders.$inferSelect;
+export type InsertLifetimeOrder = typeof lifetimeOrders.$inferInsert;
 
 export const LICENSE_STATUS = {
   GENERATED: "generated",

@@ -262,6 +262,7 @@ async function addWorkspacePlan(
     licenseKey: string;
     planId: string;
     planType: string;
+    licenseProvider?: string;
   }
 ): Promise<string> {
   const P = "Heimdall:4-addWorkspace";
@@ -274,7 +275,7 @@ async function addWorkspacePlan(
     owner_id: params.ownerId,
     name: params.workspaceName,
     license_code: params.licenseKey,
-    license_provider: "appsumo",
+    license_provider: params.licenseProvider ?? "appsumo",
     plan_id: params.planId,
     type: params.planType,
   };
@@ -516,64 +517,60 @@ export async function updateWorkspacePlanForUser(
 }
 
 // ─── Orchestrator ─────────────────────────────────────────────────────────────
-export async function provisionAccount(
-  email: string,
-  firstName: string,
-  lastName: string,
-  tier: number,
-  licenseKey: string,
-  password: string
-): Promise<ProvisioningResult> {
+// ─── Shared provisioning core (AppSumo + Lifetime both call this) ─────────────
+// Given an already-resolved Heimdall plan, runs the same 4 Keycloak/workspace
+// steps regardless of which funnel triggered it. licenseCode is whatever
+// uniquely identifies the purchase (AppSumo license key, or Stripe session id).
+async function provisionWorkspace(args: {
+  email: string;
+  firstName: string;
+  lastName: string;
+  password: string;
+  planId: string;
+  planType: string;
+  licenseProvider: string;
+  licenseCode: string;
+}): Promise<ProvisioningResult> {
+  const { email, firstName, lastName, password, planId, planType, licenseProvider, licenseCode } = args;
   const P = "Heimdall:provision";
-  log(P, "Starting account provisioning", { email, tier });
+  log(P, "Starting account provisioning", { email, provider: licenseProvider, planType });
   verbose(P, "Name:", `${firstName} ${lastName}`);
-  verbose(P, "License:", licenseKey.slice(0, 8) + "...");
-  verbose(P, "Password length:", password.length);
+  verbose(P, "License code:", licenseCode.slice(0, 8) + "...");
+  verbose(P, "Plan mapping:", { planId, planType });
   verbose(P, "HEIMDALL_BASE:", HEIMDALL_BASE);
 
-  const planId = PLAN_ID_MAP[tier];
-  const planType = PLAN_TYPE_MAP[tier];
-  if (!planId || !planType) {
-    throw new HeimdallError("validation", `Unknown tier: ${tier}`);
-  }
-  verbose(P, "Plan mapping:", { planId, planType });
-
   // Step 1: Register on Keycloak (using user-provided password)
-  log(P, "Step 1/5: Register on Keycloak");
+  log(P, "Step 1/4: Register on Keycloak");
   const { alreadyExisted } = await registerKeycloakUser(email, firstName, lastName, password);
   log(P, "Step 1 done. alreadyExisted:", alreadyExisted);
 
   // Step 2: Add/upsert in Heimdall MongoDB
-  log(P, "Step 2/5: Add user to Heimdall");
+  log(P, "Step 2/4: Add user to Heimdall");
   const { token, userId } = await addHeimdallUser(email, firstName, lastName);
   log(P, "Step 2 done. userId:", userId);
 
   // Step 3: Find existing root workspace and capture current plan
-  log(P, "Step 3/5: Find root workspace");
+  log(P, "Step 3/4: Find root workspace");
   const existingWorkspace = await findRootWorkspace(userId, token);
   const previousPlanId = existingWorkspace?.planId ?? null;
   const previousPlanType = existingWorkspace?.planType ?? null;
   log(P, "Step 3 done.", `workspace: ${existingWorkspace?.workspaceId ?? "NONE"} | previousPlan: ${previousPlanId} ${previousPlanType}`);
 
   // Step 4: Add/update workspace with plan
-  log(P, "Step 4/5: Add workspace/plan");
-  const workspaceName = firstName
-    ? `${firstName}'s Workspace`
-    : "Your Workspace";
+  log(P, "Step 4/4: Add workspace/plan");
+  const workspaceName = firstName ? `${firstName}'s Workspace` : "Your Workspace";
   verbose(P, "Workspace name:", workspaceName);
 
   const workspaceId = await addWorkspacePlan(token, {
     workspaceId: existingWorkspace?.workspaceId ?? null,
     ownerId: userId,
     workspaceName,
-    licenseKey,
+    licenseKey: licenseCode,
     planId,
     planType,
+    licenseProvider,
   });
   log(P, "Step 4 done. workspaceId:", workspaceId);
-
-  // Step 5: No longer needed — user provides their own password in the signup form
-  log(P, "Step 5/5: SKIPPED (user set password in signup form)");
 
   log(P, "PROVISIONING COMPLETE", { userId, workspaceId, isNewUser: !alreadyExisted });
 
@@ -584,4 +581,81 @@ export async function provisionAccount(
     previousPlanId,
     previousPlanType,
   };
+}
+
+export async function provisionAccount(
+  email: string,
+  firstName: string,
+  lastName: string,
+  tier: number,
+  licenseKey: string,
+  password: string
+): Promise<ProvisioningResult> {
+  const planId = PLAN_ID_MAP[tier];
+  const planType = PLAN_TYPE_MAP[tier];
+  if (!planId || !planType) {
+    throw new HeimdallError("validation", `Unknown tier: ${tier}`);
+  }
+  return provisionWorkspace({
+    email,
+    firstName,
+    lastName,
+    password,
+    planId,
+    planType,
+    licenseProvider: "appsumo",
+    licenseCode: licenseKey,
+  });
+}
+
+// ─── Lifetime deal plan resolution (data-driven, env-configurable) ────────────
+// Resolve by tier name → Heimdall LTD plan UUID. UUIDs come from env so we are
+// NOT blocked on the plans being created — any tier whose UUID is set will
+// provision; an unset tier throws a clear "not configured" error.
+// Satya provides the real UUIDs; drop them into the env below.
+export const LIFETIME_PLAN_ID_MAP: Record<string, string> = {
+  solo: process.env.LIFETIME_PLAN_ID_SOLO || "",
+  growth: process.env.LIFETIME_PLAN_ID_GROWTH || "",
+  agency: process.env.LIFETIME_PLAN_ID_AGENCY || "",
+  founder: process.env.LIFETIME_PLAN_ID_FOUNDER || "",
+};
+
+// planType the Heimdall workspace is tagged with. Override via env if Heimdall
+// expects different identifiers; defaults are descriptive and self-consistent.
+export const LIFETIME_PLAN_TYPE_MAP: Record<string, string> = {
+  solo: process.env.LIFETIME_PLAN_TYPE_SOLO || "lifetime_solo",
+  growth: process.env.LIFETIME_PLAN_TYPE_GROWTH || "lifetime_growth",
+  agency: process.env.LIFETIME_PLAN_TYPE_AGENCY || "lifetime_agency",
+  founder: process.env.LIFETIME_PLAN_TYPE_FOUNDER || "lifetime_founder",
+};
+
+export async function provisionLifetimeAccount(
+  email: string,
+  firstName: string,
+  lastName: string,
+  tier: string,
+  sessionId: string,
+  password: string
+): Promise<ProvisioningResult> {
+  const planId = LIFETIME_PLAN_ID_MAP[tier];
+  const planType = LIFETIME_PLAN_TYPE_MAP[tier];
+  if (!planType) {
+    throw new HeimdallError("validation", `Unknown lifetime tier: ${tier}`);
+  }
+  if (!planId) {
+    throw new HeimdallError(
+      "validation",
+      `Lifetime plan for tier "${tier}" is not configured yet. Set LIFETIME_PLAN_ID_${tier.toUpperCase()} in the environment.`
+    );
+  }
+  return provisionWorkspace({
+    email,
+    firstName,
+    lastName,
+    password,
+    planId,
+    planType,
+    licenseProvider: "stripe",
+    licenseCode: sessionId,
+  });
 }
