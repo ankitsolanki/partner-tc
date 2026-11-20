@@ -1,6 +1,7 @@
 import { Router } from "express";
 import { randomBytes } from "crypto";
 import { storage } from "../storage";
+import { maskSecret } from "../utils/logger";
 
 const router = Router();
 
@@ -46,7 +47,7 @@ router.get("/partner/authorize", (req, res) => {
 // ─── 2. AppSumo callback → exchange code → fetch license → redirect to signup
 router.get("/partner/callback", async (req, res) => {
   console.log("[OAuth:callback] ─── STEP 2: AppSumo callback received ───");
-  console.log("[OAuth:callback] Full query params:", JSON.stringify(req.query));
+  console.log("[OAuth:callback] Query param keys:", Object.keys(req.query).join(", ") || "(none)", "| partner:", String(req.query.partner ?? "none"));
   console.log("[OAuth:callback] Headers host:", req.headers.host);
   console.log("[OAuth:callback] Original URL:", req.originalUrl);
 
@@ -130,7 +131,11 @@ router.get("/partner/callback", async (req, res) => {
     }
 
     const licenseData = (await licenseRes.json()) as Record<string, unknown>;
-    console.log("[OAuth:callback] License response:", JSON.stringify(licenseData));
+    console.log("[OAuth:callback] License response:", JSON.stringify({
+      status: licenseData.status,
+      tier: licenseData.tier,
+      license_key: maskSecret(licenseData.license_key),
+    }));
 
     const licenseKey = licenseData.license_key as string;
     if (!licenseKey) {
@@ -157,7 +162,7 @@ router.get("/partner/callback", async (req, res) => {
     // Step 4 — Store license key in session and redirect to signup page
     req.session.pendingLicenseKey = licenseKey;
     console.log("[OAuth:callback] License stored in session:", licenseKey.slice(0, 8) + "...");
-    console.log("[OAuth:callback] Session ID:", req.session.id);
+    console.log("[OAuth:callback] Session ID:", maskSecret(req.session.id));
     console.log("[OAuth:callback] ─── Redirecting to /redeem/signup (relative) ───");
 
     return res.redirect("/redeem/signup");

@@ -6,6 +6,7 @@ import express, { type Request, Response, NextFunction } from "express";
 import { registerRoutes } from "./routes";
 import { serveStatic } from "./static";
 import { createServer } from "http";
+import { maskSecret, summarizeResponse } from "./utils/logger";
 
 const app = express();
 const httpServer = createServer(app);
@@ -54,7 +55,7 @@ app.use((req, res, next) => {
       console.log(`[REQ]     Body keys: ${Object.keys(req.body || {}).join(", ") || "(empty)"}`);
     }
     if (req.session) {
-      console.log(`[REQ]     Session ID: ${req.session.id} | pendingLicenseKey: ${req.session.pendingLicenseKey ? req.session.pendingLicenseKey.slice(0, 8) + "..." : "null"}`);
+      console.log(`[REQ]     Session ID: ${maskSecret(req.session.id)} | pendingLicenseKey: ${maskSecret(req.session.pendingLicenseKey)}`);
     }
   }
 
@@ -76,8 +77,9 @@ app.use((req, res, next) => {
     const duration = Date.now() - start;
     if (path.startsWith("/api")) {
       let logLine = `[RES] ◄── ${req.method} ${path} ${res.statusCode} in ${duration}ms`;
-      if (capturedJsonResponse) {
-        logLine += ` :: ${JSON.stringify(capturedJsonResponse).slice(0, 300)}`;
+      const summary = summarizeResponse(capturedJsonResponse);
+      if (summary) {
+        logLine += ` :: ${summary}`;
       }
       console.log(logLine);
     }

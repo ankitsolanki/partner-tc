@@ -36,3 +36,21 @@ export function logCurl(prefix: string, method: string, url: string, headers: Re
 export function isVerbose(): boolean {
   return VERBOSE;
 }
+
+export const maskSecret = (value: unknown, keep = 8): string => {
+  if (typeof value !== "string" || value.length === 0) return "none";
+  return value.length <= keep ? "***" : `${value.slice(0, keep)}...`;
+};
+
+const LOGGABLE_RESPONSE_KEYS = ["message", "event", "success", "ok"];
+
+export const summarizeResponse = (body: unknown): string => {
+  if (typeof body !== "object" || body === null || Array.isArray(body)) return "";
+  const picked: Record<string, string | boolean> = {};
+  for (const key of LOGGABLE_RESPONSE_KEYS) {
+    const value = (body as Record<string, unknown>)[key];
+    if (typeof value === "string") picked[key] = value.slice(0, 200);
+    else if (typeof value === "boolean") picked[key] = value;
+  }
+  return Object.keys(picked).length > 0 ? JSON.stringify(picked) : "";
+};
