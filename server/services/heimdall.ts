@@ -140,9 +140,12 @@ export async function addHeimdallUser(
   }
   verbose(P, "Request body:", JSON.stringify(requestBody));
 
+  // Heimdall stopped accepting token-less user/add on 2026-10-12, so sign in as the service first.
+  const serviceToken = await getServiceToken();
+
   const res = await fetch(url, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", token: serviceToken },
     body: JSON.stringify(requestBody),
   });
 
@@ -359,12 +362,18 @@ export async function getServiceToken(): Promise<string> {
   log(P, "Getting service token");
   verbose(P, "URL:", url);
 
+  const appSecret = process.env.HEIMDALL_APP_SECRET;
+  if (!appSecret) {
+    error(P, "HEIMDALL_APP_SECRET is not set");
+    throw new HeimdallError("service_token", "HEIMDALL_APP_SECRET is not configured on the server");
+  }
+
   const res = await fetch(url, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
-      app_id: "digihealth-admin-token-creator",
-      secret: "hockeystick",
+      app_id: process.env.HEIMDALL_APP_ID || "digihealth-admin-token-creator",
+      secret: appSecret,
     },
     body: JSON.stringify({ sub: "service" }),
   });

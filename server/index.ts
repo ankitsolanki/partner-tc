@@ -134,6 +134,7 @@ app.use((req, res, next) => {
       console.log("  SESSION_SECRET:", process.env.SESSION_SECRET ? "SET" : "MISSING");
       console.log("  APPSUMO_CLIENT_ID:", process.env.APPSUMO_CLIENT_ID ? "SET" : "MISSING");
       console.log("  APPSUMO_CLIENT_SECRET:", process.env.APPSUMO_CLIENT_SECRET ? "SET" : "MISSING");
+      console.log("  HEIMDALL_APP_SECRET:", process.env.HEIMDALL_APP_SECRET ? "SET" : "MISSING");
       console.log("  KEYCLOAK flow: REMOVED (using Heimdall server-side provisioning)");
       console.log("  Build timestamp:", new Date().toISOString());
       console.log("════════════════════════════════════════════════════════════");
