@@ -49,7 +49,7 @@ router.get("/partner/callback", async (req, res) => {
   console.log("[OAuth:callback] ─── STEP 2: AppSumo callback received ───");
   console.log("[OAuth:callback] Query param keys:", Object.keys(req.query).join(", ") || "(none)", "| partner:", String(req.query.partner ?? "none"));
   console.log("[OAuth:callback] Headers host:", req.headers.host);
-  console.log("[OAuth:callback] Original URL:", req.originalUrl);
+  console.log("[OAuth:callback] Path:", req.path);
 
   const { code, error, partner } = req.query;
 
