@@ -29,6 +29,7 @@ import {
 } from "@/components/ui/form";
 import { apiRequest, getQueryFn } from "@/lib/queryClient";
 import { TIER_LABELS } from "@/lib/constants";
+import { redeemErrorMessage } from "@/lib/redeem-errors";
 import { redeemSignupSchema } from "@shared/schema";
 
 type FormValues = z.infer<typeof redeemSignupSchema>;
@@ -152,16 +153,7 @@ export default function RedeemSignup() {
     } else if (licenseError) {
       console.error("[RedeemSignup] Setting phase to ERROR:", licenseError.message);
       setPhase("error");
-      const msg = licenseError.message || "";
-      if (msg.includes("409")) {
-        setErrorMessage("This license has already been redeemed. If you believe this is an error, please contact support.");
-      } else if (msg.includes("400")) {
-        setErrorMessage("No pending license key found. Please start the activation process from AppSumo.");
-      } else if (msg.includes("404")) {
-        setErrorMessage("License key not found. Please contact support.");
-      } else {
-        setErrorMessage("Something went wrong. Please try again or contact support.");
-      }
+      setErrorMessage(redeemErrorMessage(licenseError, "Something went wrong. Please try again or contact support."));
     }
   }, [licenseInfo, licenseError, licenseLoading]);
 
@@ -202,7 +194,12 @@ export default function RedeemSignup() {
     onError: (error: Error) => {
       console.error("[RedeemSignup] Signup FAILED:", error.message);
       setPhase("error");
-      setErrorMessage(error.message || "Account provisioning failed. Please try again.");
+      setErrorMessage(
+        redeemErrorMessage(
+          error,
+          "We couldn't finish setting up your account. Please try again in a few minutes or contact support."
+        )
+      );
     },
   });
 
@@ -230,7 +227,7 @@ export default function RedeemSignup() {
               <span className="tc-brand-accent">build & automate.</span>
             </h2>
             <p className="tc-brand-sub">
-              Your lifetime deal unlocks the full suite of tools.
+              Activate your AppSumo lifetime deal to get started.
             </p>
 
             {/* Product strip */}
@@ -248,7 +245,7 @@ export default function RedeemSignup() {
 
             <div className="tc-brand-footer">
               <Shield className="tc-shield-icon" />
-              <span>Lifetime access. No recurring fees. Cancel-free forever.</span>
+              <span>Lifetime access. No recurring fees.</span>
             </div>
           </div>
         </div>
@@ -740,7 +737,10 @@ function FormState({
       </Form>
 
       <p className="tc-form-terms" style={{ animation: "tcFadeUp 0.4s 0.24s ease both" }}>
-        By continuing, you agree to our Terms of Service and Privacy Policy.
+        By continuing, you agree to our{" "}
+        <a href="https://tinycommand.com/terms-of-use" target="_blank" rel="noopener noreferrer">Terms of Use</a>{" "}
+        and{" "}
+        <a href="https://tinycommand.com/privacy-policy" target="_blank" rel="noopener noreferrer">Privacy Policy</a>.
       </p>
     </>
   );

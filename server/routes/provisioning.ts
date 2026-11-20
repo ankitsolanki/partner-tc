@@ -182,12 +182,9 @@ router.post("/signup", async (req, res) => {
     }
     console.error("[Redeem:signup] Full error:", err);
 
-    const message =
-      err instanceof HeimdallError
-        ? `Provisioning failed at step: ${err.step}. ${err.message}`
-        : "Account provisioning failed. Please try again or contact support.";
-
-    return res.status(500).json({ message });
+    return res.status(500).json({
+      message: "Account provisioning failed. Please try again or contact support.",
+    });
   }
 });
 
