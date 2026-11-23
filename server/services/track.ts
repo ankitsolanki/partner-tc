@@ -1,7 +1,10 @@
 import { log, verbose, error, logCurl } from "../utils/logger";
 
-const TRACK_BASE = process.env.TRACK_API_URL || "https://app-credify.tinycommand.com";
+// app-credify.* is the static web UI (S3); the tiny-track API lives on api-credify.*.
+const TRACK_BASE = process.env.TRACK_API_URL || "https://api-credify.tinycommand.com";
 const TRACK_TOKEN = process.env.TRACK_API_TOKEN || "";
+
+export const isTrackConfigured = (): boolean => TRACK_TOKEN.length > 0;
 
 const CREDITS_PER_UNIT = 50_000;
 

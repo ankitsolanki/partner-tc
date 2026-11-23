@@ -2,7 +2,7 @@ import { Router } from "express";
 import { validateHmacSignature } from "../utils/crypto";
 import { storage } from "../storage";
 import { updateWorkspacePlanForUser, addHeimdallUser, findHeimdallUser } from "../services/heimdall";
-import { updateAddOnCredits, cancelSubscription } from "../services/track";
+import { updateAddOnCredits, cancelSubscription, isTrackConfigured } from "../services/track";
 import { z } from "zod";
 import { log, verbose, error } from "../utils/logger";
 
@@ -365,24 +365,41 @@ router.post("/partner", async (req, res) => {
 
       // Cancel subscription in tiny-track so monthly credit grants stop
       let subscriptionCancelled = false;
-      if (deactivatedLicense?.heimdallWorkspaceId) {
-        try {
-          log("Webhook:deactivate", `Cancelling tiny-track subscription for workspace: ${deactivatedLicense.heimdallWorkspaceId}`);
-          await cancelSubscription(
-            deactivatedLicense.heimdallWorkspaceId,
-            `AppSumo license deactivated/refunded (license_key: ${payload.license_key})`
-          );
-          subscriptionCancelled = true;
-          log("Webhook:deactivate", "Tiny-track subscription cancelled successfully");
-        } catch (err) {
-          error("Webhook:deactivate", "Tiny-track subscription cancel FAILED (non-blocking):", err);
-          // Non-blocking — Heimdall plan already restored. Subscription can be manually cancelled.
+      let manualCancelNeeded = false;
+      const refundWorkspaceId = deactivatedLicense?.heimdallWorkspaceId;
+      if (refundWorkspaceId) {
+        if (!isTrackConfigured()) {
+          // Answering 500 here would only make AppSumo retry a call that cannot succeed until the env is set.
+          error("Webhook:deactivate", `MANUAL ACTION NEEDED: tiny-track is not configured, subscription for workspace ${refundWorkspaceId} was NOT cancelled`);
+          manualCancelNeeded = true;
+        } else {
+          try {
+            log("Webhook:deactivate", `Cancelling tiny-track subscription for workspace: ${refundWorkspaceId}`);
+            await cancelSubscription(
+              refundWorkspaceId,
+              `AppSumo license deactivated/refunded (license_key: ${payload.license_key})`
+            );
+            subscriptionCancelled = true;
+            log("Webhook:deactivate", "Tiny-track subscription cancelled successfully");
+          } catch (err) {
+            error("Webhook:deactivate", `Tiny-track subscription cancel FAILED for workspace ${refundWorkspaceId}:`, err);
+            return res.status(500).json({
+              event: "deactivate",
+              success: false,
+              message: "Plan restored but the subscription cancel failed — please retry",
+            });
+          }
         }
       } else {
         log("Webhook:deactivate", "No workspace ID — skipping tiny-track subscription cancel");
       }
 
-      return res.json({ event: "deactivate", success: true, subscriptionCancelled });
+      return res.json({
+        event: "deactivate",
+        success: true,
+        subscriptionCancelled,
+        ...(manualCancelNeeded ? { manualCancelNeeded: true } : {}),
+      });
     }
 
     case "migrate": {
